@@ -30,7 +30,7 @@
 
 * **Язык и платформа:** C#, .NET 8.0 (`net8.0-windows`, Windows Forms)
 * **База данных и ORM:** PostgreSQL, Entity Framework Core 8.0 (`Npgsql.EntityFrameworkCore.PostgreSQL`), подход Code-First (`EnsureCreated()`)
-* **Модульное тестирование:** NUnit, Moq
+* **Тестирование:** NUnit, Moq, Microsoft.EntityFrameworkCore.InMemory (модульный, интеграционный и сквозной уровни)
 
 
 ## 3. Архитектура, паттерны проектирования и SOLID
@@ -39,8 +39,8 @@
 
 **Порождающие паттерны:**
 * **Singleton (Одиночка)** — класс `PlannerConfiguration`. Хранит единую конфигурацию приложения: строку подключения к базе данных и дневную норму калорий по умолчанию.
-* **Factory Method (Фабричный метод)** — абстрактный класс `DishCreator` и его наследники `HotDishCreator`, `ColdSaladCreator`, `BeverageCreator`. Инкапсулируют создание объектов разных категорий блюд при начальном заполнении базы данных и при добавлении новых блюд через форму.
-* **Builder (Строитель)** — интерфейс `IDailyMenuBuilder`, реализация `StandardDailyMenuBuilder` и распорядитель `MenuDirector`. Обеспечивают поэтапную сборку объекта `DailyMenu` (дата → завтрак → обед → ужин → перекус).
+* **Factory Method (Фабричный метод)** — абстрактный класс `DishCreator` и его наследники `HotDishCreator`, `ColdSaladCreator`, `BeverageCreator`. Инкапсулируют создание объектов разных категорий блюд при начальном заполнении базы данных и при добавлении новых блюд через форму (`ColdSaladCreator` также автоматически добавляет заправку как отдельный ингредиент `DishIngredient`).
+* **Builder (Строитель)** — интерфейс `IDailyMenuBuilder`, реализация `StandardDailyMenuBuilder` и распорядитель `MenuDirector`. Обеспечивают поэтапную сборку объекта `DailyMenu` (дата → завтрак → обед → ужин → перекус) и сброс внутреннего состояния строителя после выдачи меню.
 
 **Поведенческие паттерны:**
 * **Strategy (Стратегия)** — интерфейс `IMenuSelectionStrategy` и реализации `WeightLossSelectionStrategy`, `MuscleGainSelectionStrategy`. Позволяют переключать алгоритм подбора блюд (снижение веса с минимумом калорий или набор массы с максимумом белка) без изменения кода сервиса.
@@ -48,36 +48,51 @@
 * **Iterator (Итератор)** — интерфейс `IIterator<T>`, коллекция `ShoppingList` и итератор `ShoppingListIterator`. Предоставляют последовательный обход сформированного списка покупок с помощью методов `HasNext()` и `Next()` для вывода в таблицу.
 
 **Структурные паттерны:**
-* **Proxy (Заместитель)** — класс `CachedDishRepositoryProxy`. Оборачивает реальный репозиторий базы данных `EfDishRepository`, кеширует список блюд в оперативной памяти при первом чтении и сбрасывает кеш при добавлении или удалении блюд.
+* **Proxy (Заместитель)** — класс `CachedDishRepositoryProxy`. Оборачивает реальный репозиторий базы данных `EfDishRepository`, кеширует список блюд в оперативной памяти при первом чтении, возвращает защищённую копию списка и сбрасывает кеш при добавлении или удалении блюд.
 
 ### Принципы ООП и SOLID
 
-* **Наследование и полиморфизм:** Абстрактный базовый класс `Dish` определяет общую структуру блюда и виртуальный расчёт КБЖУ. Классы `HotDish`, `ColdSalad` и `Beverage` реализуют абстрактный метод `GetCookingInstructions()`, а `ColdSalad` переопределяет `GetTotalCalories()`, добавляя калорийность заправки (+45 ккал).
+* **Инкапсуляция, наследование и полиморфизм:** Абстрактный базовый класс `Dish` определяет общую структуру блюда и виртуальный расчёт КБЖУ. Состав блюда (`Ingredients`) и состав дневного меню (`Dishes`) инкапсулированы за коллекциями только для чтения `IReadOnlyList<T>` с контролируемым добавлением через `AddIngredient` и `AddDish`. Классы `HotDish`, `ColdSalad` и `Beverage` реализуют абстрактный метод `GetCookingInstructions()`, а заправка салата представлена позицией `DishIngredient`, благодаря чему одинаково учитывается в калорийности, макронутриентах и списке покупок.
 * **S (Single Responsibility — Единственная ответственность):** Ответственность строго разделена между классами: модели в `Models.cs` отвечают за данные и расчёт КБЖУ, `EfDishRepository` и `EfMenuRepository` — за работу с базой данных, `MenuPlannerService` — за бизнес-логику, а `MainForm` — только за отображение интерфейса.
 * **O (Open/Closed — Открытость/закрытость):** Добавление новых стратегий подбора меню (`IMenuSelectionStrategy`), новых проверок ограничений (`IDietaryHandler`) или новых категорий блюд (`DishCreator`) выполняется созданием новых классов без изменения существующего кода.
-* **L (Liskov Substitution — Подстановка Лисков):** Любой наследник `Dish` (`HotDish`, `ColdSalad`, `Beverage`) корректно используется везде, где ожидается базовый тип `Dish`.
+* **L (Liskov Substitution — Подстановка Лисков):** Любой наследник `Dish` (`HotDish`, `ColdSalad`, `Beverage`) корректно используется везде, где ожидается базовый тип `Dish`, с сохранением единого пищевого контракта `INutritional`.
 * **I (Interface Segregation — Разделение интерфейсов):** Интерфейсы разделены по узким задачам: `INutritional` (расчёт КБЖУ), `IDishRepository` (работа с блюдами), `IMenuRepository` (работа с меню).
-* **D (Dependency Inversion — Инверсия зависимостей):** Сервис `MenuPlannerService` и главная форма зависят от абстракции `IDishRepository`, что позволяет прозрачно подменять реальный репозиторий на кеширующий прокси в программе и на `Mock<IDishRepository>` в юнит-тестах.
+* **D (Dependency Inversion — Инверсия зависимостей):** Сервис `MenuPlannerService` и главная форма `MainForm` зависят от абстракций `IDishRepository` и `IMenuRepository`, что позволяет прозрачно подменять реальные репозитории на кеширующий прокси в программе, InMemory-базу в интеграционных тестах и `Mock<IDishRepository>` в юнит-тестах.
 
 
 ## 4. Структура базы данных (PostgreSQL)
 
-Схема базы данных разворачивается автоматически при запуске через Entity Framework Core (подход Code-First):
+Схема базы данных разворачивается автоматически при запуске через Entity Framework Core (подход Code-First, `EnsureCreated()`), а для интеграционного и сквозного тестирования контекст `AppDbContext` поддерживает подмену провайдера на `InMemory`:
 
 * **`ingredients`** — справочник продуктов: хранит идентификатор (`id`), название (`name`), калорийность, белки, жиры и углеводы на 100 г (`calories_per_100g`, `proteins_per_100g`, `fats_per_100g`, `carbs_per_100g`), а также отметку об аллергене (`allergen_tag`).
-* **`dishes`** — каталог блюд с TPH-наследованием по колонке-дискриминатору `dish_type` (`Hot`, `Salad`, `Beverage`): хранит название, приём пищи, диетический тег и специфичные поля наследников (`cooking_temp`, `cooking_minutes`, `dressing`, `volume_ml`).
-* **`dish_ingredients`** — связующая таблица (связи `1:N` и `M:N` с каскадным удалением): связывает блюда и продукты с указанием граммовки каждого ингредиента (`weight_grams`).
-* **`daily_menus`** — сохранённые дневные рационы (`id`, `menu_date`), связанные с таблицей `dishes` отношением многие-ко-многим.
+* **`dishes`** — каталог блюд с TPH-наследованием по колонке-дискриминатору `dish_type` (`Hot`, `Salad`, `Beverage`): хранит название, приём пищи, диетический тег и специфичные поля наследников (`cooking_temp`, `cooking_minutes`, `dressing`, `volume_ml`). Состав ингредиентов маппится напрямую в приватное поле (`PropertyAccessMode.Field`).
+* **`dish_ingredients`** — связующая таблица (связи `1:N` и `M:N` с каскадным удалением): связывает блюда и продукты (включая заправку салатов) с указанием граммовки каждого ингредиента (`weight_grams`).
+* **`daily_menus`** — сохранённые дневные рационы (`id`, `menu_date`), связанные с таблицей `dishes` отношением многие-ко-многим с маппингом через инкапсулированное поле (`PropertyAccessMode.Field`).
+
 
 
 ## 5. Тестирование (`MenuPlanner.Tests`)
 
-Модульные тесты написаны с использованием фреймворка **NUnit** и библиотеки **Moq** по паттерну **AAA (Arrange — Act — Assert)**. Зависимости от базы данных изолированы с помощью мок-объектов `Mock<IDishRepository>`.
+Автоматизированные тесты написаны с использованием фреймворка **NUnit**, библиотеки **Moq** и провайдера **Microsoft.EntityFrameworkCore.InMemory** по паттерну **AAA (Arrange — Act — Assert)** и охватывают три уровня пирамиды тестирования:
 
-1. **`ColdSalad_GetTotalCalories_IncludesDressingCalories`** — проверяет создание салата через `ColdSaladCreator` и полиморфный расчёт калорий с учётом заправки (+45 ккал).
+### Модульный уровень (`MenuPlannerTests`)
+Зависимости от базы данных изолированы с помощью мок-объектов `Mock<IDishRepository>`:
+
+1. **`ColdSalad_GetTotalCalories_IncludesDressingCalories`** — проверяет создание салата через `ColdSaladCreator` (с добавлением заправки как `DishIngredient`) и полиморфный расчёт калорий с учётом заправки (+45 ккал).
 2. **`PlannerConfiguration_GetInstance_ReturnsSameInstance`** — проверяет корректность работы паттерна `Singleton` (возврат одного экземпляра конфигурации).
 3. **`MenuDirector_ConstructBasicMenu_BuildsThreeMealsAndResetsBuilder`** — проверяет пошаговую сборку меню через `MenuDirector` и `StandardDailyMenuBuilder` со сбросом внутреннего состояния.
 4. **`DietaryChain_DishWithExcludedAllergen_RejectsDishWithReason`** — проверяет отклонение блюда с запрещённым аллергеном в цепочке обязанностей (`AllergenCheckHandler`).
 5. **`MenuPlannerService_CreateMenuForDay_SelectsLowestCalorieDishesAndFiltersAllergens`** — проверяет комплексный подбор меню стратегией `WeightLossSelectionStrategy` с использованием `Mock<IDishRepository>`.
 6. **`GenerateShoppingList_CombinesSameIngredientsAcrossDishes`** — проверяет суммирование одинаковых продуктов из разных блюд и последовательный обход списка покупок через `ShoppingListIterator`.
 7. **`CachedDishRepositoryProxy_CachesGetAll_AndInvalidatesOnAdd`** — проверяет кеширование запросов чтения и сброс кеша при добавлении нового блюда в `CachedDishRepositoryProxy`.
+
+### Интеграционный уровень (`MenuPlannerIntegrationTests`)
+Проверяет совместную работу репозиториев, прокси и `AppDbContext` поверх изолированной базы данных `InMemory`:
+
+8. **`ProxyAndEfDishRepository_AddAndGetAll_PersistsDishesAndUpdatesCache`** — проверяет сохранение полиморфных блюд (`HotDish`, `ColdSalad`) через связку `CachedDishRepositoryProxy` + `EfDishRepository`, защиту снимка кеша от внешнего изменения и его сброс после записи в БД.
+9. **`EfMenuRepository_SaveAndGetAll_PersistsDailyMenuWithDishes`** — проверяет сохранение и чтение дневного меню (`DailyMenu`) с инкапсулированным списком блюд через `EfMenuRepository`.
+
+### Сквозной уровень (`MenuPlannerEndToEndTests`)
+Проверяет полный бизнес-сценарий работы пользователя без моков:
+
+10. **`EndToEnd_FullUserFlow_CreatesDishesPlansMenuBuildsShoppingListAndSavesHistory`** — имитирует полный цикл работы приложения: создание блюд фабриками, сохранение в каталог через прокси, фильтрацию аллергенов и подбор меню сервисом, формирование списка покупок (включая суммирование продуктов и заправку салата), а также сохранение и чтение истории рационов из БД.
