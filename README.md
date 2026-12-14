@@ -85,14 +85,17 @@
 5. **`MenuPlannerService_CreateMenuForDay_SelectsLowestCalorieDishesAndFiltersAllergens`** — проверяет комплексный подбор меню стратегией `WeightLossSelectionStrategy` с использованием `Mock<IDishRepository>`.
 6. **`GenerateShoppingList_CombinesSameIngredientsAcrossDishes`** — проверяет суммирование одинаковых продуктов из разных блюд и последовательный обход списка покупок через `ShoppingListIterator`.
 7. **`CachedDishRepositoryProxy_CachesGetAll_AndInvalidatesOnAdd`** — проверяет кеширование запросов чтения и сброс кеша при добавлении нового блюда в `CachedDishRepositoryProxy`.
+8. **`MuscleGainStrategy_SelectsFittingProteinDish_WhenTopProteinExceedsRemainingCalories`** — проверяет корректный выбор белкового блюда стратегией `MuscleGainSelectionStrategy` в пределах остатка суточной калорийности без пропуска приёма пищи.
 
 ### Интеграционный уровень (`MenuPlannerIntegrationTests`)
 Проверяет совместную работу репозиториев, прокси и `AppDbContext` поверх изолированной базы данных `InMemory`:
 
-8. **`ProxyAndEfDishRepository_AddAndGetAll_PersistsDishesAndUpdatesCache`** — проверяет сохранение полиморфных блюд (`HotDish`, `ColdSalad`) через связку `CachedDishRepositoryProxy` + `EfDishRepository`, защиту снимка кеша от внешнего изменения и его сброс после записи в БД.
-9. **`EfMenuRepository_SaveAndGetAll_PersistsDailyMenuWithDishes`** — проверяет сохранение и чтение дневного меню (`DailyMenu`) с инкапсулированным списком блюд через `EfMenuRepository`.
+9. **`ProxyAndEfDishRepository_AddAndGetAll_PersistsDishesAndUpdatesCache`** — проверяет сохранение полиморфных блюд (`HotDish`, `ColdSalad`) через связку `CachedDishRepositoryProxy` + `EfDishRepository`, защиту снимка кеша от внешнего изменения и его сброс после записи в БД.
+10. **`EfMenuRepository_SaveAndGetAll_PersistsDailyMenuWithDishes`** — проверяет сохранение и чтение дневного меню (`DailyMenu`) с инкапсулированным списком блюд через `EfMenuRepository`.
 
 ### Сквозной уровень (`MenuPlannerEndToEndTests`)
-Проверяет полный бизнес-сценарий работы пользователя без моков:
+Проверяет полные пользовательские и системные сценарии без моков:
 
-10. **`EndToEnd_FullUserFlow_CreatesDishesPlansMenuBuildsShoppingListAndSavesHistory`** — имитирует полный цикл работы приложения: создание блюд фабриками, сохранение в каталог через прокси, фильтрацию аллергенов и подбор меню сервисом, формирование списка покупок (включая суммирование продуктов и заправку салата), а также сохранение и чтение истории рационов из БД.
+11. **`EndToEnd_FullUserFlow_CreatesDishesPlansMenuBuildsShoppingListAndSavesHistory`** — имитирует полный цикл работы приложения через сервисы: создание блюд фабриками, сохранение в каталог через прокси, фильтрацию аллергенов и подбор меню, формирование списка покупок (включая суммирование продуктов и заправку салата), а также сохранение и чтение истории рационов из БД.
+12. **`EndToEnd_MainFormAndProgramSeed_GeneratesAndSavesMenuViaUI`** — проверяет сквозной пользовательский путь через графический интерфейс `MainForm` и начальное заполнение каталога `Program.SeedInitialDishesIfEmpty` с программным нажатием кнопки подбора и сохранения меню.
+13. **`EndToEnd_RealPostgreSqlAndMainForm_FullCycle`** — проверяет полный цикл работы связки `Program` → `MainForm` → `AppDbContext` поверх реальной базы данных PostgreSQL (с автоматическим пропуском через `Assert.Ignore`, если сервер БД недоступен в среде тестирования).
